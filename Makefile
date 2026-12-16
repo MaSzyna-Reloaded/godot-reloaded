@@ -1,14 +1,15 @@
 .PHONY: godot-version godot-build godot-bin release-files linux-sdk llvm-mingw
 
-# The Godot built: GODOT_VERSION-stable, with the modules of modules/ and the patches of patches/,
+# The Godot built: the version of flake.nix's upgrade.godot, its -stable tag, with the modules of
+# modules/ and the patches of patches/,
 # applied in name order (patches/README.md). The build - its directory, its
 # release - is named after the version and this repository's commit: <version>-<commit>; a working
 # tree with changes to either is a build of its own (-dirty)
-GODOT_VERSION:=$(shell cat $(CURDIR)/GODOT_VERSION)
+GODOT_VERSION:=$(shell sed -n '/^ *godot = {/,/};/s/^ *version = "\(.*\)";/\1/p' $(CURDIR)/flake.nix)
 GODOT_PATCHES:=$(sort $(wildcard $(CURDIR)/patches/*.patch))
 GODOT_MODULES:=$(CURDIR)/modules
 GODOT_COMMIT:=$(shell git -C $(CURDIR) rev-parse --short=8 HEAD)
-GODOT_DIRTY:=$(if $(shell git -C $(CURDIR) status --porcelain -- GODOT_VERSION patches modules),-dirty)
+GODOT_DIRTY:=$(if $(shell git -C $(CURDIR) status --porcelain -- flake.nix patches modules),-dirty)
 GODOT_BUILD:=$(GODOT_VERSION)-$(GODOT_COMMIT)$(GODOT_DIRTY)
 
 # The builds are made outside the checkout, one directory for every build of this machine, so each

@@ -24,9 +24,9 @@
       # nix-prefetch-url <url>, then nix hash convert --hash-algo sha256 --to sri <hash>
       upgrade = {
         godot = {
-          # GODOT_VERSION, which the Makefile reads too; the editor's source is its -stable tag
-          version = lib.fileContents ./GODOT_VERSION;
-          # GODOT_VERSION-stable's source, as nixpkgs' Godot fetches it (the editor)
+          # The Godot built, its <version>-stable tag; the Makefile reads this line too
+          version = "4.8";
+          # <version>-stable's source, as nixpkgs' Godot fetches it (the editor)
           sourceHash = "sha256-viywZNaJI+e6zjv4sKsLZXt7EL8oABRjkWLS3yJMt6I=";
           # nixpkgs' Godot the editor is overridden from - the newest nixpkgs has
           nixpkgsPackage = pkgs.godot_4_7;

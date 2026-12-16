@@ -5,10 +5,9 @@ yet, and published as releases other projects fetch instead of building the engi
 
 | | |
 |---|---|
-| `GODOT_VERSION` | the Godot built: `<version>-stable` |
 | `modules/` | engine modules, copied in among Godot's own - a class of our own lives here |
 | `patches/` | changes a module cannot make, applied in name order ([patches/README.md](patches/README.md)) |
-| `flake.nix` | the toolchains, one shell per platform |
+| `flake.nix` | the Godot version built, the toolchains, one shell per platform |
 | `Makefile` | clones Godot, applies the patches and builds each file in its platform's shell |
 
 ## Releases
@@ -52,12 +51,12 @@ documentation lists them for each platform (scons and a compiler; MinGW-w64 for 
 A Linux file built so needs the glibc of the system it was built on, no older - the release's are
 built on the SDK's 2.34.
 
-A working tree with changes to `GODOT_VERSION`, `patches/` or `modules/` is a build of its own
+A working tree with changes to `flake.nix`, `patches/` or `modules/` is a build of its own
 (`<version>-<commit>-dirty`), never released.
 
 ## Upgrading
 
 Everything an upgrade changes stands in the `upgrade` block at the top of `flake.nix` - Godot's
-version (read from `GODOT_VERSION`) and its source hash, the buildroot SDK, llvm-mingw, the
+version (which the Makefile reads too) and its source hash, the buildroot SDK, llvm-mingw, the
 Android NDK, platform and build tools, the JDK - with how to get a new hash. A new Godot version
 goes through every patch as well (`patches/README.md`).

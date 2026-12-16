@@ -4,7 +4,7 @@ Changes to Godot that a module cannot make - they change the renderer, `Renderin
 `core/`. Each is a pull request of godotengine/godot, as its `gh pr diff`, or a fix of our own,
 named `<order>-<pull request>-<what it fixes>.patch` or `<order>-local-<what it fixes>.patch`. The
 `Makefile` applies them in the order the four digits of `<order>` give - a patch built on another
-comes after it - to the `GODOT_VERSION`-stable clone. A patch added or changed is a new commit, so
+comes after it - to the clone of the version's -stable tag (`flake.nix`, `upgrade.godot.version`). A patch added or changed is a new commit, so
 a new build and a new release `<version>-<commit>`.
 
 A patch goes when the Godot version it is merged into is the one built. What can be a class of its

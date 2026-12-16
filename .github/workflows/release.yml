@@ -9,7 +9,6 @@ on:
   push:
     branches: [main]
     paths:
-      - GODOT_VERSION
       - modules/**
       - patches/*.patch
       - flake.nix
@@ -124,7 +123,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('GODOT_VERSION') }}
+          key: gradle-${{ hashFiles('flake.nix') }}
 
       # the statistics count this build alone, so its log says how much the cache it was given saved
       - name: Build ${{ matrix.file }}

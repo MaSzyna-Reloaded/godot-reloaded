@@ -1,7 +1,7 @@
 # Working agreement
 
-This repository is Godot as other projects build on it: `GODOT_VERSION`, our modules and our
-patches, and the release built from them. It knows nothing of the projects that use it - no
+This repository is Godot as other projects build on it: the version of `flake.nix`, our modules and
+our patches, and the release built from them. It knows nothing of the projects that use it - no
 project, class or path of theirs is named in a module, a patch or its description; they fetch a
 release by its tag and call what it adds by name.
 
@@ -13,7 +13,7 @@ release by its tag and call what it adds by name.
   request as its `gh pr diff` - or `<order>-local-<what it fixes>.patch`; one on another comes
   after it. Every patch has its entry in `patches/README.md`: what it changes, and what went wrong
   without it
-* a patch goes when the Godot version it is merged into is the one built; bumping `GODOT_VERSION`
+* a patch goes when the Godot version it is merged into is the one built; bumping the version
   goes through every patch
 * a module and a patch keep Godot's own code style and licence header
 * the toolchains stay the ones Godot's own builds use, pinned in `flake.nix` with their hashes. A
