@@ -18,10 +18,25 @@ GODOT_BUILD_LOCK=mkdir -p $(GODOT_BUILDS_DIR) && flock $(GODOT_BUILDS_DIR)/.buil
 GODOT_SOURCE_DIR:=$(GODOT_BUILDS_DIR)/build-godot-$(GODOT_BUILD)
 GODOT_BIN:=$(GODOT_SOURCE_DIR)/bin
 JOBS?=$(shell nproc)
-GODOT_SCONS=scons precision=double production=yes -j$(JOBS)
+# Through ccache when it is there - the shells of flake.nix bring it; the source's own paths are
+# hashed, so another build's directory (another commit's) hits the same cache
+CCACHE?=$(if $(filter 1,$(NIX)),1,$(if $(shell command -v ccache),1,0))
+CCACHE_ENV:=CCACHE_BASEDIR=$(GODOT_SOURCE_DIR) CCACHE_NOHASHDIR=1
+CCACHE_SCONS:=c_compiler_launcher=ccache cpp_compiler_launcher=ccache \
+    import_env_vars=HOME,CCACHE_DIR,CCACHE_BASEDIR,CCACHE_NOHASHDIR,CCACHE_MAXSIZE
+GODOT_SCONS=$(if $(filter 1,$(CCACHE)),$(CCACHE_ENV)) scons precision=double production=yes -j$(JOBS) \
+    $(if $(filter 1,$(CCACHE)),$(CCACHE_SCONS))
 
-# A platform's build runs in its shell of flake.nix, which brings its toolchain
-NIX_SHELL=nix develop $(CURDIR)\#$(1) --command
+# A platform's build runs in its shell of flake.nix, which brings its toolchain. NIX=0 runs it on
+# the toolchains of the system instead, which are the user's to install: Godot's own requirements
+# for the platform (scons, a compiler; for Windows MinGW-w64, for Android ANDROID_HOME with the NDK
+# Godot names and a JDK 17). A Linux file built so needs the system's glibc, no older
+NIX?=1
+NIX_FLAKE:=$(CURDIR)\#
+NIX_SHELL=$(if $(filter 1,$(NIX)),nix develop $(NIX_FLAKE)$(1) --command)
+# The Windows build's compiler: the shell's llvm-mingw, or without Nix Godot's own detection of a
+# MinGW-w64 in the PATH (or in MINGW_PREFIX); WINDOWS_SCONS_FLAGS=use_llvm=yes for an llvm-mingw
+WINDOWS_SCONS_FLAGS?=$(if $(filter 1,$(NIX)),use_llvm=yes mingw_prefix=$$MINGW_PREFIX)
 
 # The release's files, as the release names them
 RELEASE_FILES:=godot.linuxbsd.editor.double.x86_64 \
@@ -81,12 +96,12 @@ $(GODOT_BIN)/godot.linuxbsd.%.double.x86_64: | $(GODOT_SOURCE_DIR)
 # Direct3D 12 is left out, so the template needs none of its SDK
 $(GODOT_BIN)/godot.windows.%.double.x86_64.exe: | $(GODOT_SOURCE_DIR)
 	$(BUILD_LOCK) $(call NIX_SHELL,windows) sh -c 'cd $(GODOT_SOURCE_DIR) && $(GODOT_SCONS) platform=windows arch=x86_64 target=$* \
-	    use_llvm=yes mingw_prefix=$$MINGW_PREFIX d3d12=no'
+	    $(WINDOWS_SCONS_FLAGS) d3d12=no'
 
 
-# The export takes the ready APKs; scons puts the native libraries where gradle packs them from.
-# Built without the Swappy frame pacing library, which scons refuses to build without otherwise
-$(addprefix $(GODOT_BIN)/,android_release.apk android_debug.apk) &: | $(GODOT_SOURCE_DIR)
-	$(BUILD_LOCK) $(call NIX_SHELL,android) sh -c 'cd $(GODOT_SOURCE_DIR) && $(GODOT_SCONS) platform=android arch=arm64 target=template_release swappy=no \
-	    && $(GODOT_SCONS) platform=android arch=arm64 target=template_debug swappy=no \
+# The export takes the ready APKs; scons puts the native libraries where gradle packs them from, and
+# gradle packs the APK of every one that is there - one APK each, so the two build apart. Built
+# without the Swappy frame pacing library, which scons refuses to build without otherwise
+$(GODOT_BIN)/android_%.apk: | $(GODOT_SOURCE_DIR)
+	$(BUILD_LOCK) $(call NIX_SHELL,android) sh -c 'cd $(GODOT_SOURCE_DIR) && $(GODOT_SCONS) platform=android arch=arm64 target=template_$* swappy=no \
 	    && cd platform/android/java && ./gradlew generateGodotTemplates'

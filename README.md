@@ -43,6 +43,15 @@ one per build and machine; `make -s godot-bin` says where the files are. A build
 
     make $(make -s godot-bin)/godot.linuxbsd.editor.double.x86_64
 
+Without Nix, on the toolchains of the system - which are yours to install, as Godot's own
+documentation lists them for each platform (scons and a compiler; MinGW-w64 for Windows;
+`ANDROID_HOME` with the NDK Godot names and a JDK 17 for Android):
+
+    make NIX=0 $(make -s godot-bin)/godot.linuxbsd.editor.double.x86_64
+
+A Linux file built so needs the glibc of the system it was built on, no older - the release's are
+built on the SDK's 2.34.
+
 A working tree with changes to `GODOT_VERSION`, `patches/` or `modules/` is a build of its own
 (`<version>-<commit>-dirty`), never released.
 

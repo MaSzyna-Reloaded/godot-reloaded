@@ -156,18 +156,18 @@
         # scons takes gcc, g++ and gcc-ar from the PATH: the SDK's, as no other compiler is in the
         # shell (mkShellNoCC)
         linux = pkgs.mkShellNoCC {
-          packages = [ linuxSdk ];
+          packages = [ linuxSdk pkgs.ccache ];
         };
 
         windows = pkgs.mkShellNoCC {
-          packages = [ llvmMingw scons ];
+          packages = [ llvmMingw scons pkgs.ccache ];
           shellHook = ''
             export MINGW_PREFIX=${llvmMingw}
           '';
         };
 
         android = pkgs.mkShellNoCC {
-          packages = [ scons upgrade.android.jdk ];
+          packages = [ scons upgrade.android.jdk pkgs.ccache ];
           shellHook = ''
             export ANDROID_HOME=${android.androidsdk}/libexec/android-sdk
             export ANDROID_SDK_ROOT=$ANDROID_HOME
