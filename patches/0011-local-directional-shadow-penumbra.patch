@@ -1,0 +1,51 @@
+diff --git a/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl b/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl
+index 022334c..c9bad89 100644
+--- a/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl
++++ b/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl
+@@ -2401,7 +2401,9 @@ void fragment_shader(in SceneData scene_data) {
+ 								shadow = s;
+ 							} else {
+ 								//blend
+-								float blend = smoothstep(0.0, directional_lights.data[i].shadow_split_offsets.x, depth_z);
++								// Blend into the next split over the last tenth of this one only, as the PCF path does:
++								// blended over the whole split, the next split's coarser shadow lay over this one's.
++								float blend = smoothstep(directional_lights.data[i].shadow_split_offsets.x - directional_lights.data[i].shadow_split_offsets.x * 0.1, directional_lights.data[i].shadow_split_offsets.x, depth_z);
+ 								shadow = mix(shadow, s, blend);
+ 							}
+ 
+@@ -2426,7 +2428,7 @@ void fragment_shader(in SceneData scene_data) {
+ 								shadow = s;
+ 							} else {
+ 								//blend
+-								float blend = smoothstep(directional_lights.data[i].shadow_split_offsets.x, directional_lights.data[i].shadow_split_offsets.y, depth_z);
++								float blend = smoothstep(directional_lights.data[i].shadow_split_offsets.y - directional_lights.data[i].shadow_split_offsets.y * 0.1, directional_lights.data[i].shadow_split_offsets.y, depth_z);
+ 								shadow = mix(shadow, s, blend);
+ 							}
+ 
+@@ -2451,7 +2453,7 @@ void fragment_shader(in SceneData scene_data) {
+ 								shadow = s;
+ 							} else {
+ 								//blend
+-								float blend = smoothstep(directional_lights.data[i].shadow_split_offsets.y, directional_lights.data[i].shadow_split_offsets.z, depth_z);
++								float blend = smoothstep(directional_lights.data[i].shadow_split_offsets.z - directional_lights.data[i].shadow_split_offsets.z * 0.1, directional_lights.data[i].shadow_split_offsets.z, depth_z);
+ 								shadow = mix(shadow, s, blend);
+ 							}
+ 						}
+diff --git a/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl b/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl
+index 70e6c08..484bae7 100644
+--- a/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl
++++ b/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl
+@@ -433,7 +433,12 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
+ 	if (blocker_count > 0.0) {
+ 		//blockers found, do soft shadow
+ 		blocker_average /= blocker_count;
+-		float penumbra = (-pssm_coord.z + blocker_average) / (1.0 - blocker_average);
++		// tex_scale spans the light's angular size over the receiver's whole distance from the
++		// split's near plane (1.0 in the reversed depth); the penumbra spans it only over the
++		// distance between the blocker and the receiver. Dividing by the blocker's distance from
++		// the near plane instead, as a point light's PCSS does, grew a caster near the top of the
++		// split's range into a penumbra as wide as the whole split.
++		float penumbra = (blocker_average - pssm_coord.z) / (1.0 - pssm_coord.z);
+ 		tex_scale *= penumbra;
+ 
+ 		float s = 0.0;

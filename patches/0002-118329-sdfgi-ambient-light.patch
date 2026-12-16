@@ -1,0 +1,292 @@
+diff --git a/servers/rendering/renderer_rd/environment/gi.cpp b/servers/rendering/renderer_rd/environment/gi.cpp
+index f1f355720b..4bcf29f81b 100644
+--- a/servers/rendering/renderer_rd/environment/gi.cpp
++++ b/servers/rendering/renderer_rd/environment/gi.cpp
+@@ -1335,24 +1335,38 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
+ 	RID sky_uniform_set = gi->sdfgi_shader.integrate_default_sky_uniform_set;
+ 	push_constant.sky_flags = 0;
+ 	push_constant.y_mult = y_mult;
++	push_constant.ambient_color[0] = 0.0f;
++	push_constant.ambient_color[1] = 0.0f;
++	push_constant.ambient_color[2] = 0.0f;
++	push_constant.ambient_color_sky_mix = 0.0f;
++
++	auto set_ambient_color = [&](const Color &p_color, float p_energy, float p_sky_mix) {
++		Color color = p_color.srgb_to_linear();
++		push_constant.ambient_color[0] = color.r * p_energy;
++		push_constant.ambient_color[1] = color.g * p_energy;
++		push_constant.ambient_color[2] = color.b * p_energy;
++		push_constant.ambient_color_sky_mix = p_sky_mix;
++	};
+ 
+ 	if (reads_sky && p_env.is_valid()) {
+-		push_constant.sky_energy = RendererSceneRenderRD::get_singleton()->environment_get_bg_energy_multiplier(p_env);
+-
+-		if (RendererSceneRenderRD::get_singleton()->environment_get_background(p_env) == RSE::ENV_BG_CLEAR_COLOR) {
+-			push_constant.sky_flags |= SDFGIShader::IntegratePushConstant::SKY_FLAGS_MODE_COLOR;
+-			Color c = RSG::texture_storage->get_default_clear_color().srgb_to_linear();
+-			push_constant.sky_color_or_orientation[0] = c.r;
+-			push_constant.sky_color_or_orientation[1] = c.g;
+-			push_constant.sky_color_or_orientation[2] = c.b;
+-		} else if (RendererSceneRenderRD::get_singleton()->environment_get_background(p_env) == RSE::ENV_BG_COLOR) {
+-			push_constant.sky_flags |= SDFGIShader::IntegratePushConstant::SKY_FLAGS_MODE_COLOR;
+-			Color c = RendererSceneRenderRD::get_singleton()->environment_get_bg_color(p_env);
+-			push_constant.sky_color_or_orientation[0] = c.r;
+-			push_constant.sky_color_or_orientation[1] = c.g;
+-			push_constant.sky_color_or_orientation[2] = c.b;
+-
+-		} else if (RendererSceneRenderRD::get_singleton()->environment_get_background(p_env) == RSE::ENV_BG_SKY) {
++		RendererSceneRenderRD *scene_render = RendererSceneRenderRD::get_singleton();
++		const RSE::EnvironmentBG background = scene_render->environment_get_background(p_env);
++		const RSE::EnvironmentAmbientSource ambient_source = scene_render->environment_get_ambient_source(p_env);
++		const float bg_energy = scene_render->environment_get_bg_energy_multiplier(p_env);
++		const bool use_sky = (ambient_source == RSE::ENV_AMBIENT_SOURCE_BG && background == RSE::ENV_BG_SKY) || ambient_source == RSE::ENV_AMBIENT_SOURCE_SKY;
++
++		// Same ambient light as the forward pass (RenderSceneDataRD::update_ubo()): none when the
++		// ambient light is disabled or comes from a background that has no color.
++		if (ambient_source == RSE::ENV_AMBIENT_SOURCE_BG && (background == RSE::ENV_BG_CLEAR_COLOR || background == RSE::ENV_BG_COLOR)) {
++			const Color color = background == RSE::ENV_BG_CLEAR_COLOR ? RSG::texture_storage->get_default_clear_color() : scene_render->environment_get_bg_color(p_env);
++			set_ambient_color(color, bg_energy, 0.0f);
++		} else if (use_sky || ambient_source == RSE::ENV_AMBIENT_SOURCE_COLOR) {
++			set_ambient_color(scene_render->environment_get_ambient_light(p_env), scene_render->environment_get_ambient_light_energy(p_env), use_sky ? scene_render->environment_get_ambient_sky_contribution(p_env) : 0.0f);
++		}
++
++		if (use_sky) {
++			push_constant.sky_energy = bg_energy;
++
+ 			if (p_sky && p_sky->radiance.is_valid()) {
+ 				if (integrate_sky_uniform_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(integrate_sky_uniform_set)) {
+ 					Vector<RD::Uniform> uniforms;
+@@ -1379,7 +1393,7 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
+ 				push_constant.sky_flags |= SDFGIShader::IntegratePushConstant::SKY_FLAGS_MODE_SKY;
+ 
+ 				// Encode sky orientation as quaternion in existing push constants.
+-				const Basis sky_basis = RendererSceneRenderRD::get_singleton()->environment_get_sky_orientation(p_env);
++				const Basis sky_basis = scene_render->environment_get_sky_orientation(p_env);
+ 				const Quaternion sky_quaternion = sky_basis.get_quaternion().inverse();
+ 				push_constant.sky_color_or_orientation[0] = sky_quaternion.x;
+ 				push_constant.sky_color_or_orientation[1] = sky_quaternion.y;
+@@ -1390,6 +1404,9 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
+ 		}
+ 	}
+ 
++	probe_sky_uniform_set = sky_uniform_set;
++	probe_sky_push_constant = push_constant;
++
+ 	render_pass++;
+ 
+ 	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+@@ -1431,8 +1448,22 @@ void GI::SDFGI::store_probes() {
+ 	push_constant.image_size[1] = probe_axis_count;
+ 	push_constant.store_ambient_texture = false;
+ 
+-	push_constant.sky_flags = 0;
++	// The reflections take the sky the probes were integrated with where their rays reached it, as
++	// the ambient light is diffuse only.
++	push_constant.sky_flags = probe_sky_push_constant.sky_flags;
++	push_constant.sky_energy = probe_sky_push_constant.sky_energy;
+ 	push_constant.y_mult = y_mult;
++	for (int i = 0; i < 3; i++) {
++		push_constant.sky_color_or_orientation[i] = probe_sky_push_constant.sky_color_or_orientation[i];
++		push_constant.ambient_color[i] = probe_sky_push_constant.ambient_color[i];
++	}
++	push_constant.ambient_color_sky_mix = probe_sky_push_constant.ambient_color_sky_mix;
++	push_constant.sky_irradiance_border_size[0] = probe_sky_push_constant.sky_irradiance_border_size[0];
++	push_constant.sky_irradiance_border_size[1] = probe_sky_push_constant.sky_irradiance_border_size[1];
++	const RID sky_uniform_set = probe_sky_uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(probe_sky_uniform_set) ? probe_sky_uniform_set : gi->sdfgi_shader.integrate_default_sky_uniform_set;
++	if (sky_uniform_set != probe_sky_uniform_set) {
++		push_constant.sky_flags = 0;
++	}
+ 
+ 	// Then store values into the lightprobe texture. Separating these steps has a small performance hit, but it allows for multiple bounces
+ 	RENDER_TIMESTAMP("Average SDFGI Probes");
+@@ -1447,7 +1478,7 @@ void GI::SDFGI::store_probes() {
+ 	for (uint32_t i = 0; i < cascades.size(); i++) {
+ 		push_constant.cascade = i;
+ 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, cascades[i].integrate_uniform_set, 0);
+-		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, gi->sdfgi_shader.integrate_default_sky_uniform_set, 1);
++		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, sky_uniform_set, 1);
+ 		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(SDFGIShader::IntegratePushConstant));
+ 		RD::get_singleton()->compute_list_dispatch_threads(compute_list, probe_axis_count * probe_axis_count * SDFGI::LIGHTPROBE_OCT_SIZE, probe_axis_count * SDFGI::LIGHTPROBE_OCT_SIZE, 1);
+ 	}
+@@ -2161,6 +2192,12 @@ void GI::SDFGI::render_region(Ref<RenderSceneBuffersRD> p_render_buffers, int p_
+ 				ipush_constant.sky_color_or_orientation[1] = 0;
+ 				ipush_constant.sky_color_or_orientation[2] = 0;
+ 				ipush_constant.y_mult = y_mult;
++				ipush_constant.ambient_color[0] = 0;
++				ipush_constant.ambient_color[1] = 0;
++				ipush_constant.ambient_color[2] = 0;
++				ipush_constant.ambient_color_sky_mix = 0;
++				ipush_constant.sky_irradiance_border_size[0] = 0;
++				ipush_constant.sky_irradiance_border_size[1] = 0;
+ 				ipush_constant.store_ambient_texture = false;
+ 
+ 				ipush_constant.image_size[0] = probe_axis_count * probe_axis_count;
+diff --git a/servers/rendering/renderer_rd/environment/gi.h b/servers/rendering/renderer_rd/environment/gi.h
+index 20033a3b0b..adba0b9a5f 100644
+--- a/servers/rendering/renderer_rd/environment/gi.h
++++ b/servers/rendering/renderer_rd/environment/gi.h
+@@ -401,7 +401,6 @@ private:
+ 		};
+ 		struct IntegratePushConstant {
+ 			enum {
+-				SKY_FLAGS_MODE_COLOR = 0x01,
+ 				SKY_FLAGS_MODE_SKY = 0x02,
+ 				SKY_FLAGS_ORIENTATION_SIGN = 0x04,
+ 			};
+@@ -427,6 +426,9 @@ private:
+ 			float sky_color_or_orientation[3];
+ 			float y_mult;
+ 
++			float ambient_color[3];
++			float ambient_color_sky_mix;
++
+ 			float sky_irradiance_border_size[2];
+ 			uint32_t store_ambient_texture;
+ 			uint32_t pad;
+@@ -684,6 +686,9 @@ public:
+ 
+ 		int32_t cascade_dynamic_light_count[SDFGI::MAX_CASCADES]; //used dynamically
+ 		RID integrate_sky_uniform_set;
++		// The sky update_probes() integrated with, for store_probes() to reflect it.
++		RID probe_sky_uniform_set;
++		SDFGIShader::IntegratePushConstant probe_sky_push_constant = {};
+ 
+ 		virtual void configure(RenderSceneBuffersRD *p_render_buffers) override {}
+ 		virtual void free_data() override;
+diff --git a/servers/rendering/renderer_rd/shaders/environment/sdfgi_integrate.glsl b/servers/rendering/renderer_rd/shaders/environment/sdfgi_integrate.glsl
+index afd2db0e12..4a66785c5e 100644
+--- a/servers/rendering/renderer_rd/shaders/environment/sdfgi_integrate.glsl
++++ b/servers/rendering/renderer_rd/shaders/environment/sdfgi_integrate.glsl
+@@ -51,7 +51,6 @@ layout(set = 1, binding = 1) uniform sampler linear_sampler_mipmaps;
+ 
+ #define HISTORY_BITS 10
+ 
+-#define SKY_FLAGS_MODE_COLOR 0x01
+ #define SKY_FLAGS_MODE_SKY 0x02
+ #define SKY_FLAGS_ORIENTATION_SIGN 0x04
+ 
+@@ -77,6 +76,9 @@ layout(push_constant, std430) uniform Params {
+ 	vec3 sky_color_or_orientation;
+ 	float y_mult;
+ 
++	vec3 ambient_color;
++	float ambient_color_sky_mix;
++
+ 	vec2 sky_irradiance_border_size;
+ 	bool store_ambient_texture;
+ 	uint pad;
+@@ -115,6 +117,21 @@ vec3 octahedron_encode(vec2 f) {
+ 	return normalize(n);
+ }
+ 
++// The sky seen along a ray, rotated by the sky's orientation. The second mipmap, because we don't
++// usually throw a lot of rays, so this compensates.
++vec3 sky_light_get(vec3 p_dir) {
++	// Reconstruct sky orientation as quaternion and rotate the direction before sampling.
++	float sky_sign = bool(params.sky_flags & SKY_FLAGS_ORIENTATION_SIGN) ? 1.0 : -1.0;
++	vec4 sky_quat = vec4(params.sky_color_or_orientation, sky_sign * sqrt(1.0 - dot(params.sky_color_or_orientation, params.sky_color_or_orientation)));
++	vec3 sky_dir = cross(sky_quat.xyz, p_dir);
++	sky_dir = p_dir + ((sky_dir * sky_quat.w) + cross(sky_quat.xyz, sky_dir)) * 2.0;
++#ifdef USE_RADIANCE_OCTMAP_ARRAY
++	return textureLod(sampler2DArray(sky_irradiance, linear_sampler_mipmaps), vec3(vec3_to_oct_with_border(sky_dir, params.sky_irradiance_border_size), 0.0), 2.0).rgb * params.sky_energy;
++#else
++	return textureLod(sampler2D(sky_irradiance, linear_sampler_mipmaps), vec3_to_oct_with_border(sky_dir, params.sky_irradiance_border_size), 2.0).rgb * params.sky_energy;
++#endif
++}
++
+ uint rgbe_encode(vec3 color) {
+ 	const float pow2to9 = 512.0f;
+ 	const float B = 15.0f;
+@@ -149,6 +166,8 @@ struct SH {
+ #else
+ 	float c[28];
+ #endif
++	// The rays that reached the sky: the store pass reflects the sky there, not the ambient light.
++	float escape[SH_SIZE];
+ };
+ 
+ shared SH sh_accum[64]; //8x8
+@@ -176,6 +195,9 @@ void main() {
+ 	for (uint i = 0; i < SH_SIZE * 3; i++) {
+ 		sh_accum[probe_index].c[i] = 0.0;
+ 	}
++	for (uint i = 0; i < SH_SIZE; i++) {
++		sh_accum[probe_index].escape[i] = 0.0;
++	}
+ 
+ 	// quickly ensure each probe has a different "offset" for the vogel function, based on integer world position
+ 	uvec3 h3 = hash3(uvec3(params.world_offset + probe_cell));
+@@ -268,27 +290,14 @@ void main() {
+ 				}
+ 			}
+ 
+-		} else if (bool(params.sky_flags & SKY_FLAGS_MODE_SKY)) {
+-			// Reconstruct sky orientation as quaternion and rotate ray_dir before sampling.
+-			float sky_sign = bool(params.sky_flags & SKY_FLAGS_ORIENTATION_SIGN) ? 1.0 : -1.0;
+-			vec4 sky_quat = vec4(params.sky_color_or_orientation, sky_sign * sqrt(1.0 - dot(params.sky_color_or_orientation, params.sky_color_or_orientation)));
+-			vec3 sky_dir = cross(sky_quat.xyz, ray_dir);
+-			sky_dir = ray_dir + ((sky_dir * sky_quat.w) + cross(sky_quat.xyz, sky_dir)) * 2.0;
+-#ifdef USE_RADIANCE_OCTMAP_ARRAY
+-			light.rgb = textureLod(sampler2DArray(sky_irradiance, linear_sampler_mipmaps), vec3(vec3_to_oct_with_border(sky_dir, params.sky_irradiance_border_size), 0.0), 2.0).rgb; // Use second mipmap because we don't usually throw a lot of rays, so this compensates.
+-#else
+-			light.rgb = textureLod(sampler2D(sky_irradiance, linear_sampler_mipmaps), vec3_to_oct_with_border(sky_dir, params.sky_irradiance_border_size), 2.0).rgb; // Use second mipmap because we don't usually throw a lot of rays, so this compensates.
+-#endif
+-			light.rgb *= params.sky_energy;
+-			light.a = 0.0;
+-
+-		} else if (bool(params.sky_flags & SKY_FLAGS_MODE_COLOR)) {
+-			light.rgb = params.sky_color_or_orientation;
+-			light.rgb *= params.sky_energy;
+-			light.a = 0.0;
+ 		} else {
+-			light = vec4(0, 0, 0, 0);
++			light = vec4(params.ambient_color, 0.0);
++
++			if (bool(params.sky_flags & SKY_FLAGS_MODE_SKY)) {
++				light.rgb = mix(light.rgb, sky_light_get(ray_dir), params.ambient_color_sky_mix);
++			}
+ 		}
++		float escape = hit ? 0.0 : 1.0;
+ 
+ 		vec3 ray_dir2 = ray_dir * ray_dir;
+ 
+@@ -298,6 +307,7 @@ void main() {
+ 		sh_accum[probe_index].c[m_idx * 3 + 0] += l.r; \
+ 		sh_accum[probe_index].c[m_idx * 3 + 1] += l.g; \
+ 		sh_accum[probe_index].c[m_idx * 3 + 2] += l.b; \
++		sh_accum[probe_index].escape[m_idx] += escape * (m_value); \
+ 	}
+ 		SH_ACCUM(0, 0.282095); //l0
+ 		SH_ACCUM(1, 0.488603 * ray_dir.y); //l1n1
+@@ -325,7 +335,7 @@ void main() {
+ 		ivec3 prev_pos = ivec3(pos.x, pos.y * SH_SIZE + i, int(params.history_index));
+ 		ivec2 average_pos = prev_pos.xy;
+ 
+-		vec4 value = vec4(sh_accum[probe_index].c[i * 3 + 0], sh_accum[probe_index].c[i * 3 + 1], sh_accum[probe_index].c[i * 3 + 2], 1.0) * 4.0 / float(params.ray_count);
++		vec4 value = vec4(sh_accum[probe_index].c[i * 3 + 0], sh_accum[probe_index].c[i * 3 + 1], sh_accum[probe_index].c[i * 3 + 2], sh_accum[probe_index].escape[i]) * 4.0 / float(params.ray_count);
+ 
+ 		ivec4 ivalue = clamp(ivec4(value * float(1 << HISTORY_BITS)), -32768, 32767); //clamp to 16 bits, so higher values don't break average
+ 
+@@ -411,6 +421,7 @@ void main() {
+ 
+ 	vec3 irradiance = vec3(0.0);
+ 	vec3 radiance = vec3(0.0);
++	float escape_radiance = 0.0;
+ 
+ 	for (uint i = 0; i < SH_SIZE; i++) {
+ 		// store in history texture
+@@ -423,6 +434,13 @@ void main() {
+ 
+ 		irradiance += m * l_mult[i];
+ 		radiance += m;
++		escape_radiance += sh.a * c[i] * 4.0;
++	}
++
++	if (bool(params.sky_flags & SKY_FLAGS_MODE_SKY)) {
++		// The ambient color is diffuse light only, as in the forward pass: where the rays reached
++		// the sky, the radiance (reflections) takes the sky itself back instead of the ambient mix.
++		radiance = max(vec3(0.0), radiance - (1.0 - params.ambient_color_sky_mix) * escape_radiance * (params.ambient_color - sky_light_get(normal)));
+ 	}
+ 
+ 	//encode RGBE9995 for the final texture

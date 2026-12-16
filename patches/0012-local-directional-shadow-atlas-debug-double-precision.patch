@@ -1,0 +1,46 @@
+diff --git a/servers/rendering/renderer_rd/effects/debug_effects.cpp b/servers/rendering/renderer_rd/effects/debug_effects.cpp
+index 036826b..a16cf64 100644
+--- a/servers/rendering/renderer_rd/effects/debug_effects.cpp
++++ b/servers/rendering/renderer_rd/effects/debug_effects.cpp
+@@ -188,9 +188,10 @@ void DebugEffects::draw_shadow_frustum(RID p_light, const Projection &p_cam_proj
+ 	// Make sure our buffers and arrays exist.
+ 	_create_frustum_arrays();
+ 
+-	// Setup a points buffer for our view frustum.
+-	PackedByteArray points;
+-	points.resize(8 * sizeof(float) * 3);
++	// Setup a points buffer for our view frustum: the vertex buffer's floats. get_endpoints() writes
++	// real_t vectors - doubles in a double precision build, twice the size - so they are taken
++	// into a Vector3 array and converted, never written into this buffer directly.
++	float points[8 * 3];
+ 
+ 	// Get info about our splits.
+ 	RSE::LightDirectionalShadowMode shadow_mode = light_storage->light_directional_get_shadow_mode(base);
+@@ -240,8 +241,7 @@ void DebugEffects::draw_shadow_frustum(RID p_light, const Projection &p_cam_proj
+ 
+ 	for (int split = 0; split < splits; split++) {
+ 		// Load frustum points into vertex buffer.
+-		uint8_t *w = points.ptrw();
+-		Vector3 *vw = (Vector3 *)w;
++		Vector3 endpoints[8];
+ 
+ 		Projection projection;
+ 
+@@ -251,10 +251,15 @@ void DebugEffects::draw_shadow_frustum(RID p_light, const Projection &p_cam_proj
+ 			projection.set_perspective(fov, aspect, distances[(split == 0 || !overlap) ? split : split - 1], distances[split + 1], true);
+ 		}
+ 
+-		bool res = projection.get_endpoints(p_cam_transform, vw);
++		bool res = projection.get_endpoints(p_cam_transform, endpoints);
+ 		ERR_CONTINUE(!res);
++		for (int i = 0; i < 8; i++) {
++			points[i * 3 + 0] = (float)endpoints[i].x;
++			points[i * 3 + 1] = (float)endpoints[i].y;
++			points[i * 3 + 2] = (float)endpoints[i].z;
++		}
+ 
+-		RD::get_singleton()->buffer_update(frustum.vertex_buffer, 0, 8 * sizeof(float) * 3, w);
++		RD::get_singleton()->buffer_update(frustum.vertex_buffer, 0, sizeof(points), points);
+ 
+ 		// Get our light projection info.
+ 		Projection light_projection = light_storage->light_instance_get_shadow_camera(p_light, split);

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RuntimeStreamedTexture2D" inherits="Texture2D" api_type="core" experimental="" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A texture made at run time whose mipmap levels are streamed like a [StreamedTexture2D]'s.
+	</brief_description>
+	<description>
+		A texture whose data does not come from an imported file: its creator gives it the full size, the format and the number of mipmap levels, and a [Callable] that returns the mipmap chain from a given level down. With texture streaming enabled ([member ProjectSettings.rendering/textures/streaming/enabled]), [TextureStreaming] decides which level is resident from how the texture is drawn, within the memory budget, and calls the loader for it on its own I/O thread - the loader has to be safe to call from there. Without streaming, or with the Compatibility renderer, the texture loads the best level allowed once.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="setup">
+			<return type="int" enum="Error" />
+			<param index="0" name="width" type="int" />
+			<param index="1" name="height" type="int" />
+			<param index="2" name="format" type="int" enum="Image.Format" />
+			<param index="3" name="mipmap_count" type="int" />
+			<param index="4" name="mip_loader" type="Callable" />
+			<param index="5" name="first_image" type="Image" default="null" />
+			<description>
+				Sets the texture up once: [param width] and [param height] are the size of its level 0, [param mipmap_count] the levels it has, and [param mip_loader] a [Callable] taking a level ([int]) and returning an [Image] of [param format] holding that level and every smaller one. The texture is drawn with [param first_image] at first - any level of it with its smaller ones, read ahead by the creator wherever it reads files; without it - or when it is a worse level than allowed while nothing streams the texture - the first level is loaded at once through [param mip_loader] on the calling thread.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="max_lod_override" type="int" setter="set_max_lod_override" getter="get_max_lod_override" default="0">
+			Overrides the worst mipmap level this texture may drop to. [code]0[/code] uses [member ProjectSettings.rendering/textures/streaming/max_lod]; [code]1[/code] to [code]14[/code] are the levels [code]0[/code] to [code]13[/code].
+		</member>
+		<member name="min_lod_override" type="int" setter="set_min_lod_override" getter="get_min_lod_override" default="0">
+			Overrides the best mipmap level this texture may load. [code]0[/code] uses [member ProjectSettings.rendering/textures/streaming/min_lod]; [code]1[/code] to [code]14[/code] are the levels [code]0[/code] to [code]13[/code].
+		</member>
+	</members>
+</class>

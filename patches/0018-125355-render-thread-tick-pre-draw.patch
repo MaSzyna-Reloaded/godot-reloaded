@@ -1,0 +1,45 @@
+diff --git a/servers/rendering/rendering_server_default.cpp b/servers/rendering/rendering_server_default.cpp
+index 82eebf5e8db7..0f36ba5f0c66 100644
+--- a/servers/rendering/rendering_server_default.cpp
++++ b/servers/rendering/rendering_server_default.cpp
+@@ -457,11 +457,27 @@ void RenderingServerDefault::draw(bool p_present, double frame_step) {
+ }
+ 
+ void RenderingServerDefault::tick() {
++	if (Thread::get_caller_id() != server_thread) {
++		command_queue.push(this, &RenderingServerDefault::_tick);
++	} else {
++		_tick();
++	}
++}
++
++void RenderingServerDefault::_tick() {
+ 	RSG::canvas->tick();
+ 	RSG::scene->tick();
+ }
+ 
+ void RenderingServerDefault::pre_draw(bool p_will_draw) {
++	if (Thread::get_caller_id() != server_thread) {
++		command_queue.push(this, &RenderingServerDefault::_pre_draw, p_will_draw);
++	} else {
++		_pre_draw(p_will_draw);
++	}
++}
++
++void RenderingServerDefault::_pre_draw(bool p_will_draw) {
+ 	RSG::scene->pre_draw(p_will_draw);
+ }
+ 
+diff --git a/servers/rendering/rendering_server_default.h b/servers/rendering/rendering_server_default.h
+index 811858e47e94..444f0b831e3a 100644
+--- a/servers/rendering/rendering_server_default.h
++++ b/servers/rendering/rendering_server_default.h
+@@ -89,6 +89,8 @@ class RenderingServerDefault : public RenderingServer {
+ 	void _thread_loop();
+ 
+ 	void _draw(bool p_swap_buffers, double frame_step);
++	void _tick();
++	void _pre_draw(bool p_will_draw);
+ 	void _run_post_draw_steps();
+ 	void _init();
+ 	void _finish();

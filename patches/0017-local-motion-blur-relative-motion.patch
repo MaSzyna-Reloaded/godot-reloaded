@@ -1,0 +1,41 @@
+diff --git a/servers/rendering/renderer_rd/shaders/effects/motion_blur_preprocess.glsl b/servers/rendering/renderer_rd/shaders/effects/motion_blur_preprocess.glsl
+index ea5a5af..fffc7df 100644
+--- a/servers/rendering/renderer_rd/shaders/effects/motion_blur_preprocess.glsl
++++ b/servers/rendering/renderer_rd/shaders/effects/motion_blur_preprocess.glsl
+@@ -42,6 +42,10 @@
+ // the result of precision errors.
+ #define UV_CHANGE_EPSILON 0.00001
+ 
++// The object motion, in pixels and as a part of the camera movement, up to which a surface counts as static.
++#define STATIC_TOLERANCE_PIXELS 2.0
++#define STATIC_TOLERANCE_RATIO 0.02
++
+ #define MAX_VIEWS 2
+ 
+ #include "../scene_data_inc.glsl"
+@@ -192,10 +196,22 @@ void main() {
+ 	// camera UV change, we end up with the UV change that was caused by the object's motion
+ 	vec3 object_uv_change = base_velocity - camera_uv_change;
+ 
+-	// Now that we have the 3 components that make the original motion vectors isolated, we
+-	// can put them back together after tuning them however we like.
++	// What is left of the motion on screen once the camera's rotation is taken out of it is the motion of the
++	// surface relative to the camera's position. It is never split further: an object riding along with the camera
++	// (a vehicle's interior) has an object motion and a camera movement that cancel out, and scaling the two
++	// differently would uncover motion nobody sees. The whole of it is the object's if the surface moves in the world,
++	// and the camera movement's if it does not.
++	vec3 relative_uv_change = base_velocity - camera_rotation_uv_change;
++
++	// A static surface still has a little object motion: the jitter of the projection and the precision of the
++	// velocity buffer. The latter grows with the camera movement the object motion was subtracted from.
++	float static_tolerance = STATIC_TOLERANCE_PIXELS + STATIC_TOLERANCE_RATIO * length(camera_movement_uv_change.xy * render_size);
++
++	float object_weight = smoothstep(static_tolerance, static_tolerance * 2, length(object_uv_change.xy * render_size));
++
++	// Now the components can be put back together after tuning them however we like.
+ 	// We assume that component magnitudes are between 0 and 1. This must be enforced on the editor interface level.
+-	vec3 total_velocity = camera_rotation_uv_change * params.velocity_multiplier_camera_rotation + camera_movement_uv_change * params.velocity_multiplier_camera_movement + object_uv_change * params.velocity_multiplier_object;
++	vec3 total_velocity = camera_rotation_uv_change * params.velocity_multiplier_camera_rotation + relative_uv_change * mix(params.velocity_multiplier_camera_movement, params.velocity_multiplier_object, object_weight);
+ 
+ 	// If depth == 0 (skybox), or the objcet is not static (has some object uv change), clear z velocity.
+ 	// The z velocity was manually extracted using view matrices and thus can only be safely assumed for static environment.

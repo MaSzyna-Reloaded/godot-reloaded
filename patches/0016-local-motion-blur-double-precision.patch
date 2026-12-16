@@ -1,0 +1,50 @@
+diff --git a/servers/rendering/renderer_rd/effects/motion_blur.cpp b/servers/rendering/renderer_rd/effects/motion_blur.cpp
+index 05bfa1f..ec7b11b 100644
+--- a/servers/rendering/renderer_rd/effects/motion_blur.cpp
++++ b/servers/rendering/renderer_rd/effects/motion_blur.cpp
+@@ -49,7 +49,13 @@ RendererRD::MotionBlur::MotionBlur() {
+ 	Vector<String> tile_size_defs;
+ 	tile_size_defs.push_back(vformat("\n#define TILE_SIZE %d\n", tile_size));
+ 
+-	motion_blur.preprocess_shader.initialize(tile_size_defs);
++	// The preprocess shader reads the scene data UBO, whose layout depends on the precision of the build.
++	String preprocess_global_defs;
++#ifdef REAL_T_IS_DOUBLE
++	preprocess_global_defs += "\n#define USE_DOUBLE_PRECISION\n";
++#endif
++
++	motion_blur.preprocess_shader.initialize(tile_size_defs, preprocess_global_defs);
+ 	motion_blur.preprocess_shader_version = motion_blur.preprocess_shader.version_create();
+ 	motion_blur.pipelines[MOTION_BLUR_PREPROCESS].create_compute_pipeline(motion_blur.preprocess_shader.version_get_shader(motion_blur.preprocess_shader_version, 0));
+ 
+diff --git a/servers/rendering/renderer_rd/shaders/effects/motion_blur_preprocess.glsl b/servers/rendering/renderer_rd/shaders/effects/motion_blur_preprocess.glsl
+index df72a18..ea5a5af 100644
+--- a/servers/rendering/renderer_rd/shaders/effects/motion_blur_preprocess.glsl
++++ b/servers/rendering/renderer_rd/shaders/effects/motion_blur_preprocess.glsl
+@@ -113,11 +113,24 @@ void main() {
+ 	// We take the view position, transform it to a world position, and then back to a view position using the past view matrix, resulting in an estimation of where the pixel
+ 	// was last frame. This estimation only works for static environment. It breaks for moving objects.
+ 	// ---------------------------------------------------
+-	vec4 world_position = inv_view_matrix * vec4(view_position.xyz, 1.0);
+-
+ 	mat4 prev_view_matrix = view_mat3x4_to_mat4(previous_scene_data.view_matrix);
+ 
++#ifdef USE_DOUBLE_PRECISION
++	// Double precision builds store the negated camera origin in inv_view_matrix, split into two floats
++	// (see RenderSceneDataRD::update_ubo()). Only the camera's movement between the frames is needed here,
++	// so subtract the origins part by part instead of going through a world position a float cannot hold.
++	mat4 prev_inv_view_matrix = view_mat3x4_to_mat4(previous_scene_data.inv_view_matrix);
++
++	vec3 camera_movement = (prev_inv_view_matrix[3].xyz - inv_view_matrix[3].xyz) + (previous_scene_data.inv_view_precision.xyz - scene_data.inv_view_precision.xyz);
++
++	vec4 world_position = vec4(mat3(inv_view_matrix) * view_position.xyz + camera_movement, 1.0);
++
++	vec4 view_past_position = vec4(mat3(prev_view_matrix) * world_position.xyz, 1.0);
++#else
++	vec4 world_position = inv_view_matrix * vec4(view_position.xyz, 1.0);
++
+ 	vec4 view_past_position = prev_view_matrix * vec4(world_position.xyz, 1.0);
++#endif
+ 	// ---------------------------------------------------
+ 
+ 	// We extract a UV and depth change

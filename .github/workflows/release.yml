@@ -1,0 +1,117 @@
+name: release
+
+# The editor and the export templates of the build <version>-<commit> (make godot-build), built in
+# the shells of flake.nix and published as the release of that tag, which other repositories fetch
+# by it. Only a push on main that changes what is built runs it - a commit of documentation alone
+# is no new engine; a build whose release is there already ends at the check. It runs by hand too
+# (Actions - release - Run workflow), a rerun replacing the release's files.
+on:
+  push:
+    branches: [main]
+    paths:
+      - GODOT_VERSION
+      - modules/**
+      - patches/*.patch
+      - flake.nix
+      - flake.lock
+      - Makefile
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      missing: ${{ steps.release.outputs.missing }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Look for the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(make -s godot-build)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" != workflow_dispatch ] && gh release view "$tag" > /dev/null 2>&1; then
+            echo "missing=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.missing == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        files:
+          - godot.linuxbsd.editor.double.x86_64
+          - godot.linuxbsd.template_release.double.x86_64
+          - godot.linuxbsd.template_debug.double.x86_64
+          - godot.windows.template_release.double.x86_64.exe
+          - godot.windows.template_debug.double.x86_64.exe
+          - android_release.apk android_debug.apk
+    runs-on: ubuntu-24.04
+    steps:
+      # the toolchains in the Nix store, the NDK and a build of Godot outgrow the runner's free
+      # space: the runner's own SDKs, none of which a build uses, go
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/checkout@v6
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: Build ${{ matrix.files }}
+        id: build
+        run: |
+          paths=$(for file in ${{ matrix.files }}; do echo "$(make -s godot-bin)/$file"; done)
+          # shellcheck disable=SC2086 # one file per word
+          make $paths
+          { echo "paths<<EOF"; echo "$paths"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+
+      # A Linux file starts on any distribution from glibc 2.34 on, with no Nix: the SDK's
+      # sysroot is glibc 2.34, and the loader asked for is the system's
+      - name: Check the Linux files' glibc and loader
+        if: startsWith(matrix.files, 'godot.linuxbsd.')
+        run: |
+          file="$(make -s godot-bin)/${{ matrix.files }}"
+          newest=$(objdump -T "$file" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          echo "$file needs $newest"
+          [ "$(printf '%s\nGLIBC_2.34\n' "$newest" | sort -V | tail -1)" = GLIBC_2.34 ] \
+            || { echo "::error::$file needs $newest, newer than glibc 2.34"; exit 1; }
+          readelf -l "$file" | grep -q 'interpreter: /lib64/ld-linux-x86-64.so.2' \
+            || { echo "::error::$file asks for another loader than /lib64/ld-linux-x86-64.so.2"; exit 1; }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ strategy.job-index }}
+          path: ${{ steps.build.outputs.paths }}
+          if-no-files-found: error
+
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: engine
+          merge-multiple: true
+
+      - name: Publish ${{ needs.check.outputs.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          # a rerun finds the release already there and only replaces its files
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "Godot $TAG double" \
+              --notes "Godot $(make -s godot-version)-stable in double precision with the modules and patches of $GITHUB_SHA" \
+            || gh release view "$TAG" > /dev/null
+          gh release upload "$TAG" engine/* --clobber
