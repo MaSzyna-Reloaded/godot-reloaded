@@ -93,10 +93,12 @@ $(GODOT_BIN)/godot.linuxbsd.%.double.x86_64: | $(GODOT_SOURCE_DIR)
 	    $(if $(filter editor,$*),lto=none)'
 
 
-# Direct3D 12 is left out, so the template needs none of its SDK
+# Direct3D 12 is left out, so the template needs none of its SDK. Built with LLVM, scons names the
+# file ...x86_64.llvm.exe: it takes the release's name
 $(GODOT_BIN)/godot.windows.%.double.x86_64.exe: | $(GODOT_SOURCE_DIR)
 	$(BUILD_LOCK) $(call NIX_SHELL,windows) sh -c 'cd $(GODOT_SOURCE_DIR) && $(GODOT_SCONS) platform=windows arch=x86_64 target=$* \
-	    $(WINDOWS_SCONS_FLAGS) d3d12=no'
+	    $(WINDOWS_SCONS_FLAGS) d3d12=no \
+	    && if [ -f bin/godot.windows.$*.double.x86_64.llvm.exe ]; then mv -f bin/godot.windows.$*.double.x86_64.llvm.exe $@; fi'
 
 
 # The export takes the ready APKs; scons puts the native libraries where gradle packs them from, and

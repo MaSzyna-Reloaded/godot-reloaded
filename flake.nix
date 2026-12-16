@@ -47,11 +47,13 @@
         };
 
         # What Godot names: platform/android/detect.py (get_ndk_version()),
-        # platform/android/java/app/config.gradle (compileSdk, buildTools)
+        # platform/android/java/app/config.gradle (compileSdk, buildTools) - and the build tools of
+        # its Android Gradle plugin's own default, which a module naming none (dataLib) takes; the
+        # SDK is read-only, so gradle cannot install them itself
         android = {
           ndkVersion = "29.0.14206865";
           platformVersion = "36";
-          buildToolsVersion = "36.1.0";
+          buildToolsVersions = [ "36.1.0" "35.0.0" ];
           jdk = pkgs.jdk17;
         };
       };
@@ -116,7 +118,7 @@
       # the NDK and SDK Godot names
       android = pkgs.androidenv.composeAndroidPackages {
         platformVersions = [ upgrade.android.platformVersion ];
-        buildToolsVersions = [ upgrade.android.buildToolsVersion ];
+        buildToolsVersions = upgrade.android.buildToolsVersions;
         includeNDK = true;
         ndkVersions = [ upgrade.android.ndkVersion ];
       };
