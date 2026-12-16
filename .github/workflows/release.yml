@@ -119,12 +119,18 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('GODOT_VERSION') }}
 
+      # the statistics count this build alone, so its log says how much the cache it was given saved
       - name: Build ${{ matrix.file }}
         id: build
         run: |
+          nix develop ".#${{ matrix.shell }}" --command ccache -z
           path="$(make -s godot-bin)/${{ matrix.file }}"
           make "$path"
           echo "path=$path" >> "$GITHUB_OUTPUT"
+
+      - name: The compiler's cache's statistics
+        if: always()
+        run: nix develop ".#${{ matrix.shell }}" --command ccache -s -v
 
       # kept when the build fails or times out too, so that its rerun goes on from there
       - name: Save the compiler's cache
