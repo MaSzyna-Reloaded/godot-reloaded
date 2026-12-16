@@ -70,7 +70,7 @@ jobs:
     # vars.RUNNER: a larger runner's label, once the organisation has one
     runs-on: ${{ vars.RUNNER || 'ubuntu-24.04' }}
     env:
-      CCACHE_DIR: ${{ github.workspace }}/../ccache
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
     steps:
       # the toolchains in the Nix store, the NDK and a build of Godot outgrow the runner's free
