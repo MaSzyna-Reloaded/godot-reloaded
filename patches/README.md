@@ -132,27 +132,8 @@ own goes into a module of `modules/` instead (`0014` became `modules/reloaded_te
   untouched. Needs the device's `depthClamp` feature, which Godot enables where the device has it
   (every desktop Vulkan driver does)
 * `0014` - none: `RuntimeStreamedTexture2D` is the module `modules/reloaded_texture_streaming`
-* `0015-115027-native-motion-blur.patch` - godotengine/godot#115027 at
-  `8183952e89a7093477cf0e3447497cc4a0fd635b`, hand-adapted to 4.8-stable after the patches before
-  it: Forward+'s native, depth-aware motion blur. It separates object motion, camera translation
-  and camera rotation, applies a soft activation threshold, dilates dominant velocities by tile and
-  reconstructs the blur with depth tests instead of smearing the whole colour buffer. It also keeps
-  previous mesh and particle transforms for their motion vectors
-* `0016-local-motion-blur-double-precision.patch` - on `0015`: a fix to the pull request
-  godotengine/godot#115027 itself, not to its adaptation here; it applies to the pull request's own
-  head as it is, and goes once the pull request has it. The pull request's preprocess shader does
-  not know double precision builds. It read the previous frame's camera 16 bytes off and took the
-  negated camera origin as it is, so the camera's own motion came out as object motion and the
-  ground near the camera blurred at speed. The shader is now compiled with `USE_DOUBLE_PRECISION`
-  and takes the camera's movement between the frames from both parts of the split origins
-* `0017-local-motion-blur-relative-motion.patch` - on `0016`: another fix to the pull request
-  godotengine/godot#115027 itself. It scaled an object's own motion and the camera's movement
-  separately and added them back, so where the two cancel out - the interior of a moving object
-  around the camera riding in it - turning the camera blurred the interior at the object strength
-  with both camera multipliers at zero, and where they add up - an oncoming object seen from a
-  moving one - lower camera multipliers took the blur off it. Now a surface that moves in the
-  world is blurred by its whole motion relative to the camera at the object multiplier, a static
-  one at the camera movement multiplier, and the camera's rotation only ever at its own
+* `0015`-`0017` - none: Forward+'s native motion blur (godotengine/godot#115027) and its two
+  fixes were taken out
 * `0018-125355-render-thread-tick-pre-draw.patch` - godotengine/godot#125355: with the separate
   render thread (`rendering/driver/threads/thread_model` Separate), `RenderingServerDefault::tick()`
   and `pre_draw()` go through the render thread's command queue, as every other server call does,

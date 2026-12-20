@@ -29,7 +29,7 @@
           # <version>-stable's source, as nixpkgs' Godot fetches it (the editor)
           sourceHash = "sha256-viywZNaJI+e6zjv4sKsLZXt7EL8oABRjkWLS3yJMt6I=";
           # nixpkgs' Godot the editor is overridden from - the newest nixpkgs has
-          nixpkgsPackage = pkgs.godot_4_7;
+          nixpkgsPackage = pkgs.godot_4_8;
         };
 
         # Godot's buildroot SDK, the release godotengine/build-containers' Dockerfile.linux takes
